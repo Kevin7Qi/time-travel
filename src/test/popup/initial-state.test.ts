@@ -3,10 +3,12 @@ import { getInitialState } from '../../popup/initial-state';
 import * as browser from '../../util/browser';
 import * as contentScriptState from '../../util/content-script-state';
 import { getContentScriptState } from '../../util/content-script-state';
+import * as rules from '../../util/rules';
 import * as settings from '../../util/settings';
 
 vi.mock('../../util/browser');
 vi.mock('../../util/content-script-state');
+vi.mock('../../util/rules');
 vi.mock('../../util/settings');
 
 const defaultSettings: settings.Settings = {
@@ -25,6 +27,7 @@ describe('getInitialState', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mockedSettings.loadSettings.mockResolvedValue(defaultSettings);
+        vi.mocked(rules).loadRules.mockResolvedValue([]);
     });
     afterEach(() => {
         vi.useRealTimers();
@@ -41,6 +44,9 @@ describe('getInitialState', () => {
                 isEnabled: true,
                 fakeDate: '2005-06-07 08:09',
                 settings: defaultSettings,
+                rules: [],
+                currentUrl: 'https://example.com/',
+                rulesSuspended: false,
             });
 
             expect(mockedSettings.loadSettings).toHaveBeenCalled();

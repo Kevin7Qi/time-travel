@@ -17,8 +17,16 @@
         fakeDate: string;
         onEnterKey?: () => void;
         timezone: string; // IANA time zone identifier or '' for browser default
+        label?: string; // input label; defaults to the popup's "Date and time to set"
+        focusOnMount?: boolean; // focus the text input on mount (popup behavior)
     }
-    let { fakeDate = $bindable(), onEnterKey, timezone }: Props = $props();
+    let {
+        fakeDate = $bindable(),
+        onEnterKey,
+        timezone,
+        label = m.datetime_input_label(),
+        focusOnMount = true,
+    }: Props = $props();
     let parsedDate = $derived(parseDate(fakeDate));
     // Note: the datepicker internally works with timestamps in UTC. When choosing a date, pickerDate will be set to 00:00 local time.
     const initialParsedDate = parseDate(fakeDate);
@@ -61,6 +69,9 @@
     }
     // biome-ignore lint/correctness/noUnusedVariables: used in template with use:focus
     function focus(node: HTMLInputElement) {
+        if (!focusOnMount) {
+            return;
+        }
         node.focus();
         node.setSelectionRange(-1, -1);
     }
@@ -98,7 +109,7 @@
 
 <div>
     <label>
-        {m.datetime_input_label()}
+        {label}
         <LinkButton onClick={() => (showFormatHelp = true)}>{m.format_help_link()}</LinkButton>
         {#if import.meta.env.DEV}
             <span class="mock-active">[mock]</span>

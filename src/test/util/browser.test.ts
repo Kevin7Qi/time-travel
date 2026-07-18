@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     getActiveTabId,
+    getChildFrameIds,
     getSettingsStorage,
     getUILanguage,
     injectFunction,
+    injectFunctionIntoFrame,
     isAboutUrl,
     isAndroid,
     isExtensionGalleryUrl,
     isFileUrl,
-    registerContentScript,
     reloadTab,
     setBadgeText,
     setTitle,
@@ -43,6 +44,9 @@ function createChromeMock() {
         },
         runtime: {
             getPlatformInfo: vi.fn(),
+        },
+        webNavigation: {
+            getAllFrames: vi.fn(),
         },
     };
 }
@@ -172,35 +176,35 @@ describe('injectFunction', () => {
     });
 });
 
-describe('registerContentScript', () => {
-    it('updates content scripts when they already exist', async () => {
-        chromeMock.scripting.getRegisteredContentScripts.mockResolvedValue([{ id: '01_replaceDate' }]);
+describe('getChildFrameIds', () => {
+    it('returns only committed subframe IDs', async () => {
+        chromeMock.webNavigation.getAllFrames.mockResolvedValue([{ frameId: 0 }, { frameId: 8 }, { frameId: 13 }]);
 
-        await registerContentScript();
-
-        expect(chromeMock.scripting.updateContentScripts).toHaveBeenCalled();
-        expect(chromeMock.scripting.registerContentScripts).not.toHaveBeenCalled();
+        await expect(getChildFrameIds(7)).resolves.toEqual([8, 13]);
+        expect(chromeMock.webNavigation.getAllFrames).toHaveBeenCalledWith({ tabId: 7 });
     });
 
-    it('registers content scripts when none exist', async () => {
-        chromeMock.scripting.getRegisteredContentScripts.mockResolvedValue([]);
+    it('handles a tab disappearing during enumeration', async () => {
+        chromeMock.webNavigation.getAllFrames.mockResolvedValue(null);
 
-        await registerContentScript();
-
-        expect(chromeMock.scripting.registerContentScripts).toHaveBeenCalled();
-        expect(chromeMock.scripting.updateContentScripts).not.toHaveBeenCalled();
+        await expect(getChildFrameIds(7)).resolves.toEqual([]);
     });
+});
 
-    it('retries without matchOriginAsFallback on error', async () => {
-        chromeMock.scripting.getRegisteredContentScripts
-            .mockRejectedValueOnce(new Error('Chrome < 119'))
-            .mockResolvedValueOnce([]);
+describe('injectFunctionIntoFrame', () => {
+    it('targets one frame in the requested world', async () => {
+        const func = (value: string) => value;
+        chromeMock.scripting.executeScript.mockResolvedValue([{ result: 'value' }]);
 
-        await registerContentScript();
+        await expect(injectFunctionIntoFrame(7, 12, func, ['value'], 'MAIN')).resolves.toBe('value');
 
-        expect(chromeMock.scripting.registerContentScripts).toHaveBeenCalled();
-        const scripts = chromeMock.scripting.registerContentScripts.mock.calls[0][0];
-        expect(scripts.every((s: { matchOriginAsFallback?: boolean }) => !('matchOriginAsFallback' in s))).toBe(true);
+        expect(chromeMock.scripting.executeScript).toHaveBeenCalledWith({
+            target: { tabId: 7, frameIds: [12] },
+            func,
+            args: ['value'],
+            world: 'MAIN',
+            injectImmediately: true,
+        });
     });
 });
 

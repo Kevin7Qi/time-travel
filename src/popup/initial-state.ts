@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 import { m } from '../paraglide/messages';
-import { getActiveTabId, isAboutUrl, isExtensionGalleryUrl, isFileUrl } from '../util/browser';
-import { getContentScriptState } from '../util/content-script-state';
+import type { SiteRule } from '../types/SiteRule';
+import { getActiveTabId, getActiveTabUrl, isAboutUrl, isExtensionGalleryUrl, isFileUrl } from '../util/browser';
+import { getContentScriptState, isManualOverrideActive } from '../util/content-script-state';
 import { formatLocalDate, parseDate, parseTimestamp } from '../util/date-utils';
+import { loadRules } from '../util/rules';
 import { loadSettings, type Settings } from '../util/settings';
 import { isValidTimezone } from '../util/timezone-info';
 
@@ -10,6 +12,9 @@ export type InitialState = {
     isEnabled: boolean;
     fakeDate: string; // current fake date, or current time as fallback
     settings: Settings; // stored settings, but possibly overridden by tab state if active
+    rules: SiteRule[]; // stored site rules
+    currentUrl: string | null; // URL of the active tab, if available
+    rulesSuspended: boolean; // site rules suspended in this tab after a manual change
 };
 
 /** map a page-controlled timezone to a valid IANA zone, or '' (browser default) if invalid */
@@ -27,9 +32,14 @@ export async function getInitialState(): Promise<InitialState> {
             isEnabled: true,
             fakeDate: '2005-06-07 08:09',
             settings: settings,
+            rules: [],
+            currentUrl: 'https://example.com/',
+            rulesSuspended: false,
         };
     }
 
+    const rules = await loadRules();
+    const currentUrl = await getActiveTabUrl();
     const tabId = await getActiveTabId();
     if (await isAboutUrl(tabId)) {
         // can fail silently on about: URLs, abort early
@@ -39,6 +49,7 @@ export async function getInitialState(): Promise<InitialState> {
     try {
         let initialFakeDate: string | undefined;
         const state = await getContentScriptState(tabId);
+        const rulesSuspended = await isManualOverrideActive(tabId);
         if (state.fakeDateActive && state.fakeDate) {
             const fakeDate = parseDate(state.fakeDate);
             const tickStartTimestamp = parseTimestamp(state.tickStartTimestamp);
@@ -57,6 +68,9 @@ export async function getInitialState(): Promise<InitialState> {
         return {
             isEnabled,
             fakeDate: initialFakeDate ?? formatLocalDate(new Date()),
+            rules,
+            currentUrl,
+            rulesSuspended: !!rulesSuspended,
             settings: {
                 autoReload: settings.autoReload,
                 advancedSettingsOpen: settings.advancedSettingsOpen,

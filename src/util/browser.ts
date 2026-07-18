@@ -14,6 +14,22 @@ export async function getActiveTabId(): Promise<number> {
     return tab.id;
 }
 
+/** get URL of the current tab, or null if unavailable */
+export async function getActiveTabUrl(): Promise<string | null> {
+    try {
+        const tabId = await getActiveTabId();
+        const tabDetails = await chrome.tabs.get(tabId);
+        return tabDetails.url ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/** open the extension's options page (site rules) */
+export function openOptionsPage() {
+    void chrome.runtime.openOptionsPage();
+}
+
 /** does this tab have a file:// URL? (extension access disabled by default) */
 export async function isFileUrl(tabId: number): Promise<boolean> {
     const tabDetails = await chrome.tabs.get(tabId);
@@ -68,54 +84,31 @@ export async function injectFunction<Args extends [string] | [string, string], R
     return null;
 }
 
-/** registers/updates content script */
-export async function registerContentScript() {
-    async function registerOrUpdate(contentScripts: chrome.scripting.RegisteredContentScript[]) {
-        const scripts = await chrome.scripting.getRegisteredContentScripts({
-            ids: contentScripts.map((script) => script.id),
-        });
-        if (scripts.length > 0) {
-            await chrome.scripting.updateContentScripts(contentScripts);
-        } else {
-            await chrome.scripting.registerContentScripts(contentScripts);
-        }
-    }
+/** inject function into one specific frame of the given tab, in the ISOLATED world */
+export async function injectFunctionIntoFrame<
+    Args extends [string] | [string, string] | [string, string, string] | [string, string, string, boolean],
+    Result,
+>(
+    tabId: number,
+    frameId: number,
+    func: (...args: Args) => Result,
+    args: Args,
+    world: `${chrome.scripting.ExecutionWorld}` = 'ISOLATED'
+): Promise<chrome.scripting.Awaited<Result> | null> {
+    const result = await chrome.scripting.executeScript({
+        target: { tabId, frameIds: [frameId] },
+        func,
+        args,
+        world,
+        injectImmediately: true,
+    });
+    return result[0]?.result ?? null;
+}
 
-    const contentScripts: chrome.scripting.RegisteredContentScript[] = [
-        {
-            id: '01_replaceDate',
-            js: ['content-scripts/replace-date.js'],
-            world: 'MAIN',
-            matches: ['<all_urls>'],
-            runAt: 'document_start',
-            allFrames: true,
-            matchOriginAsFallback: true,
-            persistAcrossSessions: false,
-        },
-        {
-            id: '02_sendActive',
-            js: ['content-scripts/send-active.js'],
-            world: 'ISOLATED',
-            matches: ['<all_urls>'],
-            runAt: 'document_start',
-            allFrames: false,
-            persistAcrossSessions: false,
-        },
-    ];
-
-    try {
-        await registerOrUpdate(contentScripts);
-    } catch (error) {
-        //matchOriginAsFallback needs Chrome 119+
-        debugLog(
-            'Encountered error when trying to register content script (maybe Chrome < 119?). Retrying without `matchOriginAsFallback` option. Error was: ',
-            error
-        );
-        contentScripts.forEach((script) => {
-            delete script.matchOriginAsFallback;
-        });
-        await registerOrUpdate(contentScripts);
-    }
+/** get the IDs of all currently committed child frames in a tab */
+export async function getChildFrameIds(tabId: number): Promise<number[]> {
+    const frames = await chrome.webNavigation.getAllFrames({ tabId });
+    return frames?.filter((frame) => frame.frameId !== 0).map((frame) => frame.frameId) ?? [];
 }
 
 /** set badge for icon */
@@ -148,6 +141,26 @@ export function getUILanguage(): string {
     }
 
     return navigator.language;
+}
+
+/** get (or create) an ID unique to the current browser session, or null if unavailable.
+ *
+ * chrome.storage.session is cleared when the browser exits, so tab data stamped with a
+ * different nonce was restored from a previous browser session. Must be called from the
+ * worker (content scripts request it via the 'getSessionNonce' message).
+ */
+export async function getBrowserSessionNonce(): Promise<string | null> {
+    try {
+        const result = await chrome.storage.session.get<{ sessionNonce?: string }>(['sessionNonce']);
+        if (result.sessionNonce) {
+            return result.sessionNonce;
+        }
+        const nonce = crypto.randomUUID();
+        await chrome.storage.session.set({ sessionNonce: nonce });
+        return nonce;
+    } catch {
+        return null;
+    }
 }
 
 /** get synchronized storage if available, local otherwise */

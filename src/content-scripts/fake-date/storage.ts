@@ -1,14 +1,7 @@
 import { parseTimestamp } from '../../util/date-utils';
+import { FAKE_DATE_STORAGE_KEY, TICK_START_STORAGE_KEY, TIMEZONE_STORAGE_KEY } from './constants';
 
-const FAKE_DATE_STORAGE_KEY = 'timeTravelDate';
-const TICK_START_STORAGE_KEY = 'timeTravelTickStartTimestamp';
-const TIMEZONE_STORAGE_KEY = 'timeTravelTimezone';
-
-// event names must match the literals in util/inject.ts
-/** dispatched on `document` to request a full state update */
-export const UPDATE_STATE_EVENT = 'timeTravelStateUpdate';
-/** dispatched on `document` to update only the clock tick state */
-export const UPDATE_TICK_EVENT = 'timeTravelTickUpdate';
+export { UPDATE_STATE_EVENT, UPDATE_TICK_EVENT } from './constants';
 
 const OriginalDate = Date;
 

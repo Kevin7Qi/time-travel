@@ -25,6 +25,17 @@ You can stop the clock by switching on the "Stop Clock" toggle. The fake date wi
 
 To change the time zone, open "Options", enable "Change Time Zone" and select a time zone from the dropdown. When enabled, both `Date` objects and `Intl.DateTimeFormat` will use this time zone instead of the system time zone. The fake date in the Time Travel UI is still shown and configured in the system time zone, but a preview of the time in the configured time zone plus the Daylight Saving Time (DST) offset is shown if applicable.
 
+### Site Rules (this fork)
+
+Site rules automatically enable Time Travel when a page loads, without clicking the extension icon first. Each rule maps a URL prefix (e.g. `https://example.com/app`) to a time zone and, optionally, a fixed date/time and clock state. A *default rule* (with no prefix) applies to every page that no other rule matches; otherwise the rule with the longest matching prefix wins.
+
+- Manage rules on the extension's options page ("Manage site rules…" in the popup, or via the extension's "Options" entry).
+- In the popup, "Save as rule for this site" creates (or updates) a rule for the current site's origin using the currently selected time zone. A specific date/time is only pinned into the rule if you explicitly applied one in that popup session; otherwise the rule fakes only the time zone and keeps the current time.
+- Setting or resetting the date manually in the popup suspends site rules for that tab until it is closed.
+- Rules are applied at `document_start`. Reading the rules from extension storage is asynchronous, so if the page managed to run scripts before the rule landed, the page is reloaded once automatically; afterwards the state applies cleanly on every load.
+- This requires host permissions for all sites (`<all_urls>`), which the fork adds to the manifest. On Firefox, host permissions must additionally be granted in the extension's settings.
+- Embedded (cross-origin) iframes inherit the top page's state: the background worker copies the active state into each child frame as it loads. If the state arrives after the frame's first scripts already ran (only possible on the frame's very first load), the frame is reloaded once; afterwards the state applies at `document_start`.
+
 ### Example Dates and Formats
 
 - `2025-04-27 12:40` - Local time

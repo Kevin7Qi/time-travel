@@ -20,6 +20,18 @@
             "match_about_blank": true,
             "run_at": "document_start",
             "world": "MAIN"
+        },
+        {
+            "matches": ["http://*/*", "https://*/*", "file://*/*"],
+            "js": ["content-scripts/send-active.js"],
+            "all_frames": false,
+            "run_at": "document_start"
+        },
+        {
+            "matches": ["http://*/*", "https://*/*", "file://*/*"],
+            "js": ["content-scripts/auto-apply.js"],
+            "all_frames": false,
+            "run_at": "document_start"
         }
     ]
 }

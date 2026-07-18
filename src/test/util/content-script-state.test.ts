@@ -5,6 +5,8 @@ import {
     disableFakeDate,
     getContentScriptState,
     isContentScriptActive,
+    propagateStateToChildFrames,
+    propagateStateToFrame,
     setClockState,
     setFakeDate,
 } from '../../util/content-script-state';
@@ -46,7 +48,6 @@ describe('setFakeDate', () => {
         const needsReload = await setFakeDate(new Date('2023-01-01T12:00:00Z'), 'America/New_York');
 
         expect(needsReload).toBe(false);
-        expect(mockedBrowser.registerContentScript).not.toHaveBeenCalled();
         expect(mockedBrowser.injectFunction).toHaveBeenCalledWith(
             123,
             inject.setFakeDate,
@@ -70,14 +71,13 @@ describe('setFakeDate', () => {
         );
     });
 
-    it('registers the content script and requires a reload when not yet active', async () => {
+    it('requires a reload when the content script is not yet active', async () => {
         // first injectFunction call is isContentScriptActive (falsy), second is the store
         mockedBrowser.injectFunction.mockResolvedValueOnce(null).mockResolvedValueOnce(true);
 
         const needsReload = await setFakeDate(new Date('2023-01-01T12:00:00Z'));
 
         expect(needsReload).toBe(true);
-        expect(mockedBrowser.registerContentScript).toHaveBeenCalled();
     });
 
     it('throws when storing the fake date fails', async () => {
@@ -146,6 +146,173 @@ describe('setClockState', () => {
         mockedBrowser.injectFunction.mockResolvedValue(null);
 
         await expect(setClockState(true)).rejects.toThrow('failed to store clock state');
+    });
+});
+
+describe('propagateStateToFrame', () => {
+    /** map injectFunction reader calls to results */
+    function mockTopFrameState(state: { fakeDate: unknown; timezone: unknown; tickStartTimestamp: unknown }) {
+        mockedBrowser.injectFunction.mockImplementation(async (_tabId, func) => {
+            if (func === inject.getFrameState) {
+                return (state.fakeDate ? state : null) as never;
+            }
+            return null;
+        });
+    }
+
+    function mockWritableFrame(documentStartState: unknown = null) {
+        mockedBrowser.injectFunctionIntoFrame.mockImplementation(async (_tabId, _frameId, func) => {
+            if (func === inject.getDocumentStartFrameState) {
+                return { contentScriptActive: true, state: documentStartState } as never;
+            }
+            return true as never;
+        });
+    }
+
+    it('copies the top frame state into the given frame', async () => {
+        mockTopFrameState({
+            fakeDate: '2023-01-01T12:00:00.000Z',
+            timezone: 'America/New_York',
+            tickStartTimestamp: '1672574400000',
+        });
+        mockWritableFrame();
+
+        await expect(propagateStateToFrame(123, 42)).resolves.toBe(true);
+
+        expect(mockedBrowser.injectFunction).toHaveBeenCalledWith(123, inject.getFrameState, ['']);
+
+        expect(mockedBrowser.injectFunctionIntoFrame).toHaveBeenCalledWith(123, 42, inject.applyFrameState, [
+            '2023-01-01T12:00:00.000Z',
+            'America/New_York',
+            '1672574400000',
+            true,
+        ]);
+    });
+
+    it('passes empty strings for unset timezone and tick start', async () => {
+        mockTopFrameState({ fakeDate: '2023-01-01T12:00:00.000Z', timezone: null, tickStartTimestamp: null });
+        mockWritableFrame();
+
+        await expect(propagateStateToFrame(123, 42)).resolves.toBe(true);
+
+        expect(mockedBrowser.injectFunctionIntoFrame).toHaveBeenCalledWith(123, 42, inject.applyFrameState, [
+            '2023-01-01T12:00:00.000Z',
+            '',
+            '',
+            true,
+        ]);
+    });
+
+    it('does nothing when the top frame has no active state', async () => {
+        mockTopFrameState({ fakeDate: null, timezone: null, tickStartTimestamp: null });
+
+        await expect(propagateStateToFrame(123, 42)).resolves.toBe(false);
+
+        expect(mockedBrowser.injectFunctionIntoFrame).not.toHaveBeenCalled();
+    });
+
+    it('reports an unwritable sandboxed frame as not copied', async () => {
+        mockTopFrameState({ fakeDate: '2023-01-01T12:00:00.000Z', timezone: null, tickStartTimestamp: null });
+        mockedBrowser.injectFunctionIntoFrame.mockImplementation(async (_tabId, _frameId, func) => {
+            if (func === inject.getDocumentStartFrameState) {
+                return { contentScriptActive: true, state: null } as never;
+            }
+            return false as never;
+        });
+
+        await expect(propagateStateToFrame(123, 42)).resolves.toBe(false);
+    });
+
+    it('does not request a reload when the child started with the requested state', async () => {
+        const state = { fakeDate: '2023-01-01T12:00:00.000Z', timezone: null, tickStartTimestamp: null };
+        mockTopFrameState(state);
+        mockWritableFrame(state);
+
+        await expect(propagateStateToFrame(123, 42)).resolves.toBe(true);
+
+        expect(mockedBrowser.injectFunctionIntoFrame).toHaveBeenCalledWith(123, 42, inject.applyFrameState, [
+            '2023-01-01T12:00:00.000Z',
+            '',
+            '',
+            false,
+        ]);
+    });
+});
+
+describe('propagateStateToChildFrames', () => {
+    beforeEach(() => {
+        mockedBrowser.injectFunction.mockResolvedValue({
+            fakeDate: '2023-01-01T12:00:00.000Z',
+            timezone: 'America/New_York',
+            tickStartTimestamp: '1672574400000',
+        });
+        mockedBrowser.getChildFrameIds.mockResolvedValue([41, 42]);
+        mockedBrowser.injectFunctionIntoFrame.mockImplementation(async (_tabId, _frameId, func) => {
+            if (func === inject.getDocumentStartFrameState) {
+                return { contentScriptActive: true, state: null } as never;
+            }
+            return true as never;
+        });
+    });
+
+    it('requests a reload independently for same-origin siblings that both started without state', async () => {
+        const readyState = {
+            fakeDate: '2023-01-01T12:00:00.000Z',
+            timezone: 'America/New_York',
+            tickStartTimestamp: '1672574400000',
+        };
+
+        await expect(propagateStateToChildFrames(123, readyState)).resolves.toBe(true);
+
+        // Frames 41 and 42 may share sessionStorage, but each returned its own null
+        // document_start snapshot, so one sibling cannot suppress the other's reload.
+        expect(mockedBrowser.injectFunction).not.toHaveBeenCalled();
+        expect(mockedBrowser.getChildFrameIds).toHaveBeenCalledWith(123);
+        const writerCalls = mockedBrowser.injectFunctionIntoFrame.mock.calls.filter(
+            ([, , func]) => func === inject.applyFrameState
+        );
+        expect(writerCalls).toHaveLength(2);
+        expect(mockedBrowser.injectFunctionIntoFrame).toHaveBeenCalledWith(123, 41, inject.applyFrameState, [
+            '2023-01-01T12:00:00.000Z',
+            'America/New_York',
+            '1672574400000',
+            true,
+        ]);
+        expect(mockedBrowser.injectFunctionIntoFrame).toHaveBeenCalledWith(123, 42, inject.applyFrameState, [
+            '2023-01-01T12:00:00.000Z',
+            'America/New_York',
+            '1672574400000',
+            true,
+        ]);
+    });
+
+    it('continues sweeping when one frame disappears or rejects injection', async () => {
+        mockedBrowser.injectFunctionIntoFrame.mockImplementation(async (_tabId, frameId, func) => {
+            if (frameId === 41 && func === inject.getDocumentStartFrameState) {
+                throw new Error('frame gone');
+            }
+            if (func === inject.getDocumentStartFrameState) {
+                return { contentScriptActive: true, state: null } as never;
+            }
+            return true as never;
+        });
+
+        await expect(propagateStateToChildFrames(123)).resolves.toBe(true);
+
+        expect(mockedBrowser.injectFunctionIntoFrame).toHaveBeenCalledWith(123, 42, inject.applyFrameState, [
+            '2023-01-01T12:00:00.000Z',
+            'America/New_York',
+            '1672574400000',
+            true,
+        ]);
+    });
+
+    it('does not enumerate children when the top frame has no state', async () => {
+        mockedBrowser.injectFunction.mockResolvedValue(null);
+
+        await expect(propagateStateToChildFrames(123)).resolves.toBe(false);
+
+        expect(mockedBrowser.getChildFrameIds).not.toHaveBeenCalled();
     });
 });
 

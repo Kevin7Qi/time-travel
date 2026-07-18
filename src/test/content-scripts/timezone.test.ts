@@ -206,7 +206,10 @@ describe('replace-date with time zone', () => {
         const nonexistentDate = new Date('2011-12-30 12:00');
 
         // interpreted as the most likely valid time after the jump
-        expect(nonexistentDate.toString()).toBe('Sat Dec 31 2011 12:00:00 GMT+1400 (Samoa Daylight Time)');
+        // (the zone's display name depends on the ICU/CLDR version: "Samoa" was renamed to "Apia")
+        expect(nonexistentDate.toString()).toMatch(
+            /^Sat Dec 31 2011 12:00:00 GMT\+1400 \((Samoa|Apia) Daylight Time\)$/
+        );
     });
 
     it('ambiguous dates are resolved using the offset before the transition', () => {

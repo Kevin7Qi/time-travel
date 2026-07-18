@@ -9,8 +9,12 @@ if [ "$MODE" != "production" ] && [ "$MODE" != "dev" ]; then
 fi
 
 ROOT=$(dirname -- "$0")/..
-VERSION=$(git describe --tags --abbrev=0 | sed 's/^v//')
-LONG_VERSION=$(git describe --tags | sed 's/^v//')
+# fall back to the package.json version if the clone has no tags (e.g. a fork)
+FALLBACK_VERSION=$(jq -r .version "$(dirname -- "$0")/../package.json")
+VERSION=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
+VERSION=${VERSION:-$FALLBACK_VERSION}
+LONG_VERSION=$(git describe --tags 2>/dev/null | sed 's/^v//')
+LONG_VERSION=${LONG_VERSION:-$FALLBACK_VERSION}
 if [ "$MODE" = "dev" ]; then
     LONG_VERSION="$LONG_VERSION-dev"
     # embed version in development build
@@ -26,6 +30,7 @@ rm -rf dist
 mkdir -p dist/chrome
 vite build -m "${MODE}"
 vite build -m "${MODE}" --config vite.config.content-script.mts
+CONTENT_SCRIPT_ENTRY=/content-scripts/auto-apply.ts vite build -m "${MODE}" --config vite.config.content-script.mts
 
 # copy extra assets
 mkdir dist/chrome/images/

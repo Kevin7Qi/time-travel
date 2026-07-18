@@ -42,6 +42,16 @@ if (window.__timeTravelActive) {
     debugLog('Time Travel: content script was already injected, aborting.');
 } else {
     updateStateAndReplaceDate();
+    window.__timeTravelDocumentStartState = window.__timeTravelState
+        ? {
+              fakeDate: window.__timeTravelState.fakeDate,
+              timezone: window.__timeTravelState.timezone,
+              tickStartTimestamp:
+                  window.__timeTravelState.tickStartTimestamp != null
+                      ? String(window.__timeTravelState.tickStartTimestamp)
+                      : null,
+          }
+        : null;
     window.__timeTravelActive = true;
     // state updates are signaled from the ISOLATED world (see util/inject.ts); registering at
     // document_start means these run before any listener the page might add. A tick-only update

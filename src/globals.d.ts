@@ -11,6 +11,15 @@ declare global {
             timezone: string | null;
             tickStartTimestamp?: number | null;
         };
+        /** state observed by replace-date.ts during this document's document_start. Unlike
+         * sessionStorage, this is per-frame and is not changed by later state-update events. */
+        __timeTravelDocumentStartState?: {
+            fakeDate: string;
+            timezone: string | null;
+            tickStartTimestamp: string | null;
+        } | null;
+        /** isolated-world guard against two concurrent propagations requesting the same reload */
+        __timeTravelFrameReloadRequested?: string;
         Date: DateConstructor;
         Intl: typeof Intl;
     }

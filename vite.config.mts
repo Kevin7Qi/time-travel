@@ -40,7 +40,7 @@ export default defineConfig(() => ({
         cssMinify: true,
         modulePreload: false /* we don't need to preload things */,
         rollupOptions: {
-            input: entryPoints.concat(['/popup/main.html']),
+            input: entryPoints.concat(['/popup/main.html', '/options/main.html']),
             output: {
                 entryFileNames: (assetInfo) => {
                     if (scriptNames.includes(assetInfo.name)) {

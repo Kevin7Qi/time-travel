@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { setFakeDate, setTickStartTimestamp } from '../../util/inject';
+import { getDocumentStartFrameState, setFakeDate, setTickStartTimestamp } from '../../util/inject';
 
 //Note: sessionStorage starts empty, so this just sets up the event listener
 import '../../content-scripts/replace-date';
@@ -14,6 +14,14 @@ describe('replace-date', () => {
     it('new Date() with actual date', () => {
         const date = new Date();
         expect(date.valueOf()).toBeGreaterThan(testStartDate.valueOf());
+    });
+
+    it('keeps the document_start state separate from later updates', () => {
+        expect(getDocumentStartFrameState()).toEqual({ contentScriptActive: true, state: null });
+
+        setFakeDate('2010-01-01T00:00:00.000Z');
+
+        expect(getDocumentStartFrameState()).toEqual({ contentScriptActive: true, state: null });
     });
 
     it('new Date() with fake date', () => {
